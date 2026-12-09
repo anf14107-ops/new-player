@@ -1,3 +1,103 @@
+
+action page e kichu dekhacce na
+
+Worked for 18s
+বুঝেছি কেন Actions পেজে কিছু দেখাচ্ছে না।
+
+সমস্যাটা হলো: তুমি ZIP সরাসরি GitHub-এ Upload করেছ। ZIP-এর ভেতরে .github/workflows ফোল্ডার থাকলেও GitHub সেটিকে Workflow হিসেবে চিনতে পারে না। GitHub-এর Repository-র ভেতরে Workflow ফাইল আলাদাভাবে থাকতে হবে।
+
+তোমাকে ZIP Extract করতে হবে না। এভাবে ঠিক করো।
+
+এখন এই কাজগুলো করো
+১. এই Workflow ফাইলটি ডাউনলোড করো:
+
+Download build-luma-player.yml⁠
+
+২. GitHub Repository-তে যাও।
+
+৩. Add file → Create new file চাপো।
+
+৪. Filename-এর জায়গায় হুবহু লেখো:
+
+.github/workflows/build-luma-player.yml
+৫. ডাউনলোড করা ফাইলটি Notepad দিয়ে খুলে সম্পূর্ণ কোড Copy করে GitHub-এর Editor-এ Paste করো।
+
+৬. Commit changes চাপো।
+
+GitHub Copilot Enterprise Workshop
+
+এরপর
+Repository-র Actions পেজে যাও।
+
+Build Luma Player APK দেখতে পাবে।
+
+Run workflow চাপো।
+
+Build শেষ হলে Artifacts থেকে APK পাবে।
+
+মনে রেখো: তোমার LumaPlayer_Source.zip ফাইলটি Repository-র মূল পেজে থাকতে হবে, Workflow সেটি নিজেই Extract করবে।
+
+কোনো জায়গায় আটকে গেলে GitHub-এর বর্তমান পেজের Screenshot পাঠাও। আমি ঠিক কোন জায়গায় ক্লিক করতে হবে দেখিয়ে দেব।
+
+
+build-luma-player.yml
+Code
+fail
+
+Worked for 10s
+ঠিক আছে। Build fail হয়েছে—সমস্যাটা বের করে ঠিক করতে হবে।
+
+আমাকে GitHub-এর Actions → Failed workflow → Build Luma Player APK-এ গিয়ে যে পেজে লাল Error দেখাচ্ছে, সেটার Screenshot পাঠাও।
+
+বিশেষ করে নিচের অংশটি দরকার:
+
+কোন Step-এ লাল Cross (❌) এসেছে।
+
+Error message কী দেখাচ্ছে।
+
+আমি Error দেখে Workflow ফাইল ঠিক করে দেব। তোমাকে ZIP Extract করতে হবে না, আবার নতুন করে Project Upload-ও করতে হবে না।
+
+User attachment
+
+
+তোমার Screenshot দেখে আসল সমস্যাটা পেয়েছি।
+
+Build Error শনাক্ত হয়েছে
+
+Warning: Failed to find package 'tools'
+sdkmanager failed with exit code 1
+Android SDK Setup পুরোনো tools package খুঁজছে, যেটি আর পাওয়া যাচ্ছে না।
+
+আমি Workflow ঠিক করে দিয়েছি
+build-luma-player-fixed.yml
+
+নতুন Android SDK installation পদ্ধতি
+
+Fixed
+ Download Fixed Workflow⁠
+
+এখন যা করবে
+GitHub Repository খুলবে।
+
+.github/workflows/build-luma-player.yml ফাইলটি খুলবে।
+
+Edit (পেন্সিল) বাটনে ক্লিক করবে।
+
+আগের সব কোড মুছে নতুন ডাউনলোড করা ফাইলের কোড Paste করবে।
+
+Commit changes করবে।
+
+Actions থেকে আবার Run workflow করবে।
+
+এবারও Fail হলে নতুন Error Screenshot পাঠাবে। পরবর্তী Error অনুযায়ী ঠিক করব। APK Build সফল না হওয়া পর্যন্ত থামব না।
+
+
+build-luma-player-fixed.yml
+Code
+
+
+
+
 name: Build Luma Player APK
 
 on:
@@ -20,8 +120,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # GitHub-hosted Ubuntu runners already include the Android SDK.
+      # Avoid setup-android's legacy "tools" package, which is no longer available.
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "Could not find Android sdkmanager. SDK root: $SDK_ROOT"
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -29,11 +144,16 @@ jobs:
           gradle-version: '8.9'
 
       - name: Extract Android project ZIP
+        shell: bash
         run: |
           test -f LumaPlayer_Source.zip || { echo 'LumaPlayer_Source.zip was not found in repository root.'; exit 1; }
           mkdir -p extracted
           unzip -q LumaPlayer_Source.zip -d extracted
-          test -f extracted/LumaPlayer/settings.gradle.kts || { echo 'Expected project folder LumaPlayer was not found inside the ZIP.'; find extracted -maxdepth 3 -type f; exit 1; }
+          test -f extracted/LumaPlayer/settings.gradle.kts || {
+            echo 'Expected project folder LumaPlayer was not found inside the ZIP.'
+            find extracted -maxdepth 4 -type f
+            exit 1
+          }
 
       - name: Build debug APK
         working-directory: extracted/LumaPlayer
@@ -45,3 +165,4 @@ jobs:
           name: Luma-Player-debug-APK
           path: extracted/LumaPlayer/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
